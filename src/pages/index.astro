@@ -1,15 +1,6 @@
 ﻿---
-import { getCollection } from "astro:content";
 import BaseLayout from "../layouts/BaseLayout.astro";
-import { formatDate } from "../lib/i18n";
-
-const projects = (await getCollection("zh-projects", ({ data }) => !data.draft))
-  .sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf())
-  .slice(0, 3);
-
-const notes = (await getCollection("zh-notes", ({ data }) => !data.draft))
-  .sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf())
-  .slice(0, 4);
+import KnowledgeCircuit from "../components/KnowledgeCircuit.astro";
 ---
 
 <BaseLayout
@@ -30,44 +21,6 @@ const notes = (await getCollection("zh-notes", ({ data }) => !data.draft))
     </div>
   </section>
 
-  <section class="home-feed-grid" aria-label="Homepage entries">
-    <section class="home-section">
-      <div class="home-section-header">
-        <h2 class="home-section-title">Selected Projects</h2>
-        <a class="home-section-link" href="/projects">All projects</a>
-      </div>
-
-      {projects.map((project) => (
-        <article class="home-feature-card">
-          <div class="home-card-topline">
-            <span class="home-card-type">Project</span>
-            <span>{project.data.role}</span>
-            <span>{formatDate(project.data.date)}</span>
-          </div>
-          <a class="home-headline-link" href={`/projects/${project.id}`}>{project.data.title}</a>
-          <p>{project.data.description}</p>
-          <p class="home-author-line">{project.data.stack.join(" / ")}</p>
-        </article>
-      ))}
-    </section>
-
-    <section class="home-section">
-      <div class="home-section-header">
-        <h2 class="home-section-title">Recent Notes</h2>
-        <a class="home-section-link" href="/notes">All notes</a>
-      </div>
-
-      {notes.map((note) => (
-        <article class="home-feature-card">
-          <div class="home-card-topline">
-            <span class="home-card-type">{note.data.category}</span>
-            <span>{formatDate(note.data.date)}</span>
-          </div>
-          <a class="home-headline-link" href={`/notes/${note.id}`}>{note.data.title}</a>
-          <p>{note.data.description}</p>
-        </article>
-      ))}
-    </section>
-  </section>
+  <KnowledgeCircuit locale="zh" />
 </BaseLayout>
 

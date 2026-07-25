@@ -1,0 +1,1093 @@
+---
+import { getCollection } from "astro:content";
+import { formatDate, type Locale } from "../lib/i18n";
+
+interface Props {
+  locale?: Locale;
+}
+
+const { locale = "zh" } = Astro.props;
+const isEnglish = locale === "en";
+const noteCollection = "zh-notes";
+const projectCollection = "zh-projects";
+
+const notes = (await getCollection(noteCollection, ({ data }) => !data.draft))
+  .sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf())
+  .map((note) => ({
+    id: note.id,
+    title: note.data.title,
+    description: note.data.description,
+    date: note.data.date,
+    readingTime: note.data.readingTime,
+    tags: note.data.tags,
+    topic: note.data.category,
+    type: "Note",
+    href: `${isEnglish ? "/en" : ""}/notes/${note.id}`
+  }));
+
+const projects = (await getCollection(projectCollection, ({ data }) => !data.draft))
+  .sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf())
+  .map((project) => ({
+    id: project.id,
+    title: project.data.title,
+    description: project.data.description,
+    date: project.data.date,
+    readingTime: project.data.readingTime ?? project.data.duration,
+    tags: project.data.tags,
+    topic: "项目",
+    type: "Project",
+    href: `${isEnglish ? "/en" : ""}/projects/${project.id}`
+  }));
+
+const articles = [...notes, ...projects];
+const preferredOrder = ["驱动开发", "Linux 应用开发", "嵌入式 Linux", "MCU", "问题记录", "项目"];
+const englishTopicLabels: Record<string, string> = {
+  "驱动开发": "Driver Development",
+  "Linux 应用开发": "Linux Applications",
+  "嵌入式 Linux": "Embedded Linux",
+  "MCU": "MCU",
+  "问题记录": "Troubleshooting",
+  "项目": "Projects"
+};
+
+const topics = Array.from(new Set(articles.map((article) => article.topic)))
+  .sort((a, b) => {
+    const aIndex = preferredOrder.indexOf(a);
+    const bIndex = preferredOrder.indexOf(b);
+    return (aIndex === -1 ? 99 : aIndex) - (bIndex === -1 ? 99 : bIndex);
+  })
+  .map((name, index) => {
+    const topicArticles = articles.filter((article) => article.topic === name);
+    const tagCounts = new Map<string, number>();
+
+    topicArticles.forEach((article) => {
+      article.tags.forEach((tag) => tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1));
+    });
+
+    const tags = Array.from(tagCounts.entries())
+      .sort(([aName, aCount], [bName, bCount]) => bCount - aCount || aName.localeCompare(bName))
+      .map(([tag, count]) => ({ tag, count }));
+
+    return {
+      name,
+      label: isEnglish ? (englishTopicLabels[name] ?? name) : name,
+      index,
+      count: topicArticles.length,
+      tags
+    };
+  });
+
+const copy = isEnglish
+  ? {
+      coreTop: "Embedded",
+      coreBottom: "Knowledge",
+      coreHint: "Reset map",
+      articles: "articles",
+      article: "article",
+      tags: "Signal tags",
+      all: "All",
+      reset: "Back to map",
+      showing: "Showing",
+      open: "Open entry"
+    }
+  : {
+      coreTop: "Embedded",
+      coreBottom: "Knowledge",
+      coreHint: "重置知识地图",
+      articles: "篇内容",
+      article: "篇内容",
+      tags: "信号标签",
+      all: "全部",
+      reset: "返回全景",
+      showing: "当前显示",
+      open: "打开文章"
+    };
+---
+
+<section
+  class="knowledge-circuit"
+  data-knowledge-circuit
+  aria-label={isEnglish ? "Interactive knowledge circuit" : "交互式知识电路图"}
+>
+  <div class="circuit-console">
+    <div class="circuit-map" aria-label={isEnglish ? "Interactive knowledge map" : "交互式知识地图"}>
+      <div class="circuit-routes" aria-hidden="true">
+        {topics.map((topic) => (
+          <span
+            class={`circuit-route circuit-route--${(topic.index % 6) + 1}`}
+            data-route={topic.name}
+          ></span>
+        ))}
+      </div>
+
+      <button class="circuit-core" type="button" data-circuit-reset aria-label={copy.coreHint}>
+        <span>{copy.coreTop}</span>
+        <strong>{copy.coreBottom}</strong>
+        <small>{articles.length.toString().padStart(2, "0")} entries</small>
+      </button>
+
+      <div class="circuit-topics">
+        {topics.map((topic) => (
+          <button
+            class={`circuit-topic circuit-topic--${(topic.index % 6) + 1}`}
+            style={`--topic-scale: ${1 + Math.min(Math.max(topic.count - 1, 0), 5) * 0.035}`}
+            type="button"
+            data-topic={topic.name}
+            data-topic-label={topic.label}
+            aria-pressed="false"
+            aria-controls={`knowledge-results-${locale}`}
+          >
+            <span class="topic-index">{String(topic.index + 1).padStart(2, "0")}</span>
+            <strong>{topic.label}</strong>
+            <span>{topic.count} {topic.count === 1 ? copy.article : copy.articles}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+
+    <aside class="circuit-readout" id={`knowledge-results-${locale}`} aria-live="polite">
+      <div class="readout-active" data-readout-active hidden>
+        <div class="readout-header">
+          <div>
+            <span class="readout-status"><i></i> Signal locked</span>
+            <h3 data-active-topic></h3>
+          </div>
+          <button class="readout-reset" type="button" data-circuit-reset>{copy.reset}</button>
+        </div>
+
+        <div class="readout-filter">
+          <p>{copy.tags}</p>
+          <div class="signal-tags" data-signal-tags>
+            {topics.map((topic) => (
+              <div data-tag-group={topic.name} hidden>
+                <button type="button" class="signal-tag is-active" data-tag="all" aria-pressed="true">
+                  {copy.all} <span>{topic.count}</span>
+                </button>
+                {topic.tags.map(({ tag, count }) => (
+                  <button type="button" class="signal-tag" data-tag={tag} aria-pressed="false">
+                    {tag} <span>{count}</span>
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div class="readout-list-heading">
+          <span>{copy.showing}</span>
+          <strong data-result-count>0</strong>
+        </div>
+
+        <div class="signal-articles" data-signal-articles>
+          {articles.map((article, index) => (
+            <a
+              class="signal-article"
+              href={article.href}
+              data-article-topic={article.topic}
+              data-article-tags={article.tags.join("|||")}
+              hidden
+            >
+              <span class="signal-article-index">{String(index + 1).padStart(2, "0")}</span>
+              <span class="signal-article-copy">
+                <span class="signal-article-meta">
+                  <b>{article.type}</b>
+                  <span>{formatDate(article.date, locale)}</span>
+                  {article.readingTime && <span>{article.readingTime}</span>}
+                </span>
+                <strong>{article.title}</strong>
+                <small>{article.description}</small>
+              </span>
+              <span class="signal-article-arrow" aria-label={copy.open}>↗</span>
+            </a>
+          ))}
+        </div>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<script>
+  const setupKnowledgeCircuits = () => {
+    document.querySelectorAll<HTMLElement>("[data-knowledge-circuit]").forEach((circuit) => {
+      if (circuit.dataset.ready === "true") return;
+      circuit.dataset.ready = "true";
+
+      const topicButtons = Array.from(circuit.querySelectorAll<HTMLButtonElement>("[data-topic]"));
+      const resetButtons = Array.from(circuit.querySelectorAll<HTMLButtonElement>("[data-circuit-reset]"));
+      const activePanel = circuit.querySelector<HTMLElement>("[data-readout-active]");
+      const activeTopic = circuit.querySelector<HTMLElement>("[data-active-topic]");
+      const resultCount = circuit.querySelector<HTMLElement>("[data-result-count]");
+      const tagGroups = Array.from(circuit.querySelectorAll<HTMLElement>("[data-tag-group]"));
+      const articles = Array.from(circuit.querySelectorAll<HTMLElement>("[data-article-topic]"));
+      const routes = Array.from(circuit.querySelectorAll<HTMLElement>("[data-route]"));
+      let selectedTopic = "";
+      let selectedTag = "all";
+
+      const render = () => {
+        const isActive = Boolean(selectedTopic);
+        circuit.classList.toggle("has-selection", isActive);
+        if (activePanel) activePanel.hidden = !isActive;
+        const selectedButton = topicButtons.find((button) => button.dataset.topic === selectedTopic);
+        if (activeTopic) activeTopic.textContent = selectedButton?.dataset.topicLabel ?? selectedTopic;
+
+        topicButtons.forEach((button) => {
+          const pressed = button.dataset.topic === selectedTopic;
+          button.classList.toggle("is-active", pressed);
+          button.classList.toggle("is-muted", isActive && !pressed);
+          button.setAttribute("aria-pressed", String(pressed));
+        });
+
+        routes.forEach((route) => {
+          const active = route.dataset.route === selectedTopic;
+          route.classList.toggle("is-active", active);
+          route.classList.toggle("is-muted", isActive && !active);
+        });
+
+        tagGroups.forEach((group) => {
+          const matches = group.dataset.tagGroup === selectedTopic;
+          group.hidden = !matches;
+          if (!matches) return;
+
+          group.querySelectorAll<HTMLButtonElement>("[data-tag]").forEach((button) => {
+            const pressed = button.dataset.tag === selectedTag;
+            button.classList.toggle("is-active", pressed);
+            button.setAttribute("aria-pressed", String(pressed));
+          });
+        });
+
+        let visibleCount = 0;
+        articles.forEach((article) => {
+          const topicMatches = article.dataset.articleTopic === selectedTopic;
+          const tags = (article.dataset.articleTags ?? "").split("|||");
+          const tagMatches = selectedTag === "all" || tags.includes(selectedTag);
+          const visible = isActive && topicMatches && tagMatches;
+          article.hidden = !visible;
+          if (visible) visibleCount += 1;
+        });
+
+        if (resultCount) resultCount.textContent = String(visibleCount).padStart(2, "0");
+      };
+
+      topicButtons.forEach((button) => {
+        button.addEventListener("click", () => {
+          selectedTopic = button.dataset.topic ?? "";
+          selectedTag = "all";
+          render();
+        });
+      });
+
+      circuit.querySelectorAll<HTMLButtonElement>("[data-tag]").forEach((button) => {
+        button.addEventListener("click", () => {
+          selectedTag = button.dataset.tag ?? "all";
+          render();
+        });
+      });
+
+      resetButtons.forEach((button) => {
+        button.addEventListener("click", () => {
+          selectedTopic = "";
+          selectedTag = "all";
+          render();
+          topicButtons[0]?.focus({ preventScroll: true });
+        });
+      });
+
+      circuit.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && selectedTopic) {
+          selectedTopic = "";
+          selectedTag = "all";
+          render();
+          topicButtons[0]?.focus({ preventScroll: true });
+        }
+      });
+    });
+  };
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", setupKnowledgeCircuits, { once: true });
+  } else {
+    setupKnowledgeCircuits();
+  }
+  document.addEventListener("astro:page-load", setupKnowledgeCircuits);
+</script>
+
+<style>
+  .knowledge-circuit {
+    --circuit-yellow: #facc15;
+    --circuit-cyan: #22d3ee;
+    --circuit-pink: #f472b6;
+    --circuit-purple: #a78bfa;
+    --circuit-green: #34d399;
+    --circuit-orange: #fb923c;
+    margin-top: 26px;
+  }
+
+  .circuit-console {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0fr);
+    min-height: 620px;
+    border: 2px solid #000;
+    background: #111;
+    box-shadow: 7px 7px 0 #000;
+    overflow: hidden;
+    transition: grid-template-columns 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .knowledge-circuit.has-selection .circuit-console {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  }
+
+  .circuit-map {
+    position: relative;
+    min-height: 620px;
+    overflow: hidden;
+    background-color: #f2f0e9;
+    background-image:
+      linear-gradient(rgba(17, 17, 17, 0.08) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(17, 17, 17, 0.08) 1px, transparent 1px);
+    background-size: 24px 24px;
+    transition: border-color 240ms ease;
+  }
+
+  .knowledge-circuit.has-selection .circuit-map {
+    border-right: 2px solid #000;
+  }
+
+  .circuit-map::before,
+  .circuit-map::after {
+    content: "";
+    position: absolute;
+    z-index: 0;
+    width: 70px;
+    height: 70px;
+    border-color: #111;
+    opacity: 0.55;
+  }
+
+  .circuit-map::before {
+    top: 18px;
+    left: 18px;
+    border-top: 3px solid;
+    border-left: 3px solid;
+  }
+
+  .circuit-map::after {
+    right: 18px;
+    bottom: 18px;
+    border-right: 3px solid;
+    border-bottom: 3px solid;
+  }
+
+  .circuit-routes {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  .circuit-route {
+    --route-signal: var(--circuit-cyan);
+    position: absolute;
+    display: block;
+    color: #383838;
+    opacity: 0.72;
+    filter: none;
+    transition:
+      color 260ms ease,
+      opacity 260ms ease,
+      filter 260ms ease;
+  }
+
+  .circuit-route::before,
+  .circuit-route::after {
+    content: "";
+    position: absolute;
+    width: 11px;
+    height: 11px;
+    border: 3px solid currentColor;
+    background: #f2f0e9;
+    box-shadow: 0 0 0 2px #f2f0e9;
+    transition: background 260ms ease, transform 260ms ease;
+  }
+
+  .circuit-route.is-active {
+    z-index: 2;
+    color: var(--route-signal);
+    opacity: 1;
+    filter: drop-shadow(0 0 3px color-mix(in srgb, var(--route-signal) 72%, transparent));
+  }
+
+  .circuit-route.is-active::before,
+  .circuit-route.is-active::after {
+    background: var(--route-signal);
+    animation: circuit-signal-pulse 1.5s ease-in-out infinite;
+  }
+
+  .circuit-route.is-active::after {
+    animation-delay: 180ms;
+  }
+
+  .circuit-route.is-muted {
+    opacity: 0.12;
+  }
+
+  .circuit-route--1 {
+    --route-signal: var(--circuit-cyan);
+    top: 25%;
+    left: 23%;
+    width: 22%;
+    height: 17%;
+    border-top: 3px solid currentColor;
+    border-right: 3px solid currentColor;
+  }
+
+  .circuit-route--1::before {
+    top: -7px;
+    left: -7px;
+  }
+
+  .circuit-route--1::after {
+    right: -7px;
+    bottom: -7px;
+  }
+
+  .circuit-route--2 {
+    --route-signal: var(--circuit-purple);
+    top: 25%;
+    right: 23%;
+    width: 22%;
+    height: 17%;
+    border-top: 3px solid currentColor;
+    border-left: 3px solid currentColor;
+  }
+
+  .circuit-route--2::before {
+    top: -7px;
+    right: -7px;
+  }
+
+  .circuit-route--2::after {
+    bottom: -7px;
+    left: -7px;
+  }
+
+  .circuit-route--3 {
+    --route-signal: var(--circuit-green);
+    top: 50%;
+    left: 27%;
+    width: 12%;
+    border-top: 3px solid currentColor;
+  }
+
+  .circuit-route--3::before {
+    top: -7px;
+    left: -7px;
+  }
+
+  .circuit-route--3::after {
+    top: -7px;
+    right: -7px;
+  }
+
+  .circuit-route--4 {
+    --route-signal: var(--circuit-pink);
+    top: 50%;
+    right: 27%;
+    width: 12%;
+    border-top: 3px solid currentColor;
+  }
+
+  .circuit-route--4::before {
+    top: -7px;
+    left: -7px;
+  }
+
+  .circuit-route--4::after {
+    top: -7px;
+    right: -7px;
+  }
+
+  .circuit-route--5 {
+    --route-signal: var(--circuit-orange);
+    bottom: 14%;
+    left: 25%;
+    width: 20%;
+    height: 25%;
+    border-right: 3px solid currentColor;
+    border-bottom: 3px solid currentColor;
+  }
+
+  .circuit-route--5::before {
+    right: -7px;
+    top: -7px;
+  }
+
+  .circuit-route--5::after {
+    bottom: -7px;
+    left: -7px;
+  }
+
+  .circuit-route--6 {
+    --route-signal: var(--circuit-yellow);
+    right: 25%;
+    bottom: 14%;
+    width: 20%;
+    height: 25%;
+    border-bottom: 3px solid currentColor;
+    border-left: 3px solid currentColor;
+  }
+
+  .circuit-route--6::before {
+    top: -7px;
+    left: -7px;
+  }
+
+  .circuit-route--6::after {
+    right: -7px;
+    bottom: -7px;
+  }
+
+  .circuit-core,
+  .circuit-topic,
+  .readout-reset,
+  .signal-tag {
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .circuit-core {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: 3;
+    width: 168px;
+    height: 138px;
+    display: grid;
+    place-content: center;
+    padding: 16px;
+    border: 3px solid #000;
+    color: #111;
+    background: var(--circuit-yellow);
+    box-shadow: 7px 7px 0 #000;
+    transform: translate(-50%, -50%);
+    transition: transform 180ms ease, box-shadow 180ms ease;
+  }
+
+  .circuit-core:hover,
+  .circuit-core:focus-visible {
+    transform: translate(-50%, -50%) translate(-2px, -2px);
+    box-shadow: 10px 10px 0 #000;
+    outline: 3px solid #fff;
+    outline-offset: 3px;
+  }
+
+  .circuit-core span,
+  .circuit-core strong {
+    text-transform: uppercase;
+  }
+
+  .circuit-core span {
+    font-size: 0.74rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+  }
+
+  .circuit-core strong {
+    font-size: 1.42rem;
+    line-height: 1.05;
+  }
+
+  .circuit-core small {
+    margin-top: 8px;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+  }
+
+  .circuit-topics {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+  }
+
+  .circuit-topic {
+    --topic-color: var(--circuit-cyan);
+    position: absolute;
+    width: clamp(138px, 28%, 188px);
+    min-height: 102px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px 14px;
+    border: 3px solid #000;
+    color: #111;
+    background: var(--topic-color);
+    box-shadow: 5px 5px 0 #000;
+    text-align: left;
+    transform: scale(var(--topic-scale));
+    transition: opacity 180ms ease, filter 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+  }
+
+  .circuit-topic:hover,
+  .circuit-topic:focus-visible {
+    z-index: 4;
+    box-shadow: 8px 8px 0 #000;
+    transform: translate(-2px, -2px) scale(var(--topic-scale));
+    outline: 3px solid #fff;
+    outline-offset: 2px;
+  }
+
+  .circuit-topic.is-active {
+    z-index: 5;
+    box-shadow: 10px 10px 0 #000;
+    transform: translate(-4px, -4px) scale(calc(var(--topic-scale) + 0.14));
+  }
+
+  .circuit-topic.is-muted {
+    opacity: 0.28;
+    filter: grayscale(0.8);
+    transform: scale(0.88);
+  }
+
+  .circuit-topic strong {
+    max-width: 100%;
+    font-size: 1rem;
+    font-weight: 800;
+    line-height: 1.12;
+    overflow-wrap: anywhere;
+  }
+
+  .circuit-topic > span:last-child {
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+
+  .topic-index {
+    align-self: flex-end;
+    padding: 1px 5px;
+    border: 2px solid #000;
+    background: #fff;
+    font-family: var(--font-mono);
+    font-size: 0.62rem;
+    font-weight: 800;
+  }
+
+  .circuit-topic--1 {
+    top: 8%;
+    left: 7%;
+  }
+
+  .circuit-topic--2 {
+    --topic-color: var(--circuit-purple);
+    top: 8%;
+    right: 7%;
+  }
+
+  .circuit-topic--3 {
+    --topic-color: var(--circuit-green);
+    top: 40%;
+    left: 5%;
+  }
+
+  .circuit-topic--4 {
+    --topic-color: var(--circuit-pink);
+    top: 40%;
+    right: 5%;
+  }
+
+  .circuit-topic--5 {
+    --topic-color: var(--circuit-orange);
+    bottom: 8%;
+    left: 9%;
+  }
+
+  .circuit-topic--6 {
+    --topic-color: var(--circuit-yellow);
+    right: 9%;
+    bottom: 8%;
+  }
+
+  .circuit-readout {
+    min-width: 0;
+    width: 100%;
+    padding: 24px 0;
+    color: #f8f8f2;
+    background:
+      linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+      #111;
+    background-size: 100% 34px;
+    opacity: 0;
+    overflow: hidden;
+    pointer-events: none;
+    transform: translateX(72px);
+    visibility: hidden;
+    transition:
+      padding 520ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 520ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 300ms ease,
+      visibility 0s linear 520ms;
+  }
+
+  .knowledge-circuit.has-selection .circuit-readout {
+    padding: 24px;
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateX(0);
+    visibility: visible;
+    transition:
+      padding 520ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 520ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 320ms ease 90ms,
+      visibility 0s linear 0s;
+  }
+
+  .readout-active {
+    height: 100%;
+  }
+
+  .readout-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #b9b9b2;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .readout-status i {
+    width: 8px;
+    height: 8px;
+    background: var(--circuit-green);
+    box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.16);
+  }
+
+  .readout-active h3 {
+    margin: 0;
+    color: #fff;
+    font-family: var(--font-ui);
+    font-weight: 800;
+  }
+
+  .readout-active:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    animation: readout-content-in 420ms cubic-bezier(0.22, 1, 0.36, 1) 90ms both;
+  }
+
+  .readout-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding-bottom: 18px;
+    border-bottom: 2px solid #444;
+  }
+
+  .readout-active h3 {
+    margin-top: 8px;
+    font-size: clamp(1.45rem, 3vw, 2.25rem);
+    line-height: 1.05;
+  }
+
+  .readout-reset {
+    flex: 0 0 auto;
+    padding: 6px 9px;
+    border: 2px solid #fff;
+    color: #fff;
+    background: transparent;
+    font-size: 0.7rem;
+    font-weight: 800;
+  }
+
+  .readout-reset:hover,
+  .readout-reset:focus-visible {
+    color: #111;
+    background: var(--circuit-yellow);
+    border-color: var(--circuit-yellow);
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+  }
+
+  .readout-filter {
+    padding: 18px 0 16px;
+  }
+
+  .readout-filter > p {
+    margin-bottom: 9px;
+    color: #888;
+    font-family: var(--font-mono);
+    font-size: 0.65rem;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+
+  .signal-tags > div:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+
+  .signal-tag {
+    padding: 5px 7px;
+    border: 1px solid #666;
+    color: #ddd;
+    background: #222;
+    font-size: 0.68rem;
+    font-weight: 700;
+  }
+
+  .signal-tag span {
+    color: #8c8c86;
+    font-family: var(--font-mono);
+    font-size: 0.6rem;
+  }
+
+  .signal-tag:hover,
+  .signal-tag:focus-visible,
+  .signal-tag.is-active {
+    color: #111;
+    background: var(--circuit-yellow);
+    border-color: var(--circuit-yellow);
+    outline: none;
+  }
+
+  .signal-tag.is-active span {
+    color: #111;
+  }
+
+  .readout-list-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 8px 0;
+    border-top: 1px solid #444;
+    border-bottom: 1px solid #444;
+    color: #888;
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+
+  .readout-list-heading strong {
+    color: var(--circuit-yellow);
+    font-family: var(--font-mono);
+    font-size: 1rem;
+  }
+
+  .signal-articles {
+    display: grid;
+    max-height: 350px;
+    overflow-y: auto;
+    scrollbar-color: var(--circuit-yellow) #222;
+  }
+
+  .signal-article:not([hidden]) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 10px;
+    padding: 14px 2px;
+    border-bottom: 1px solid #3c3c3c;
+    color: #fff;
+    transition: background 140ms ease, padding 140ms ease;
+  }
+
+  .signal-article:hover,
+  .signal-article:focus-visible {
+    padding-right: 8px;
+    padding-left: 8px;
+    color: #fff;
+    background: #242424;
+    outline: 2px solid var(--circuit-yellow);
+    outline-offset: -2px;
+  }
+
+  .signal-article-index {
+    color: #777;
+    font-family: var(--font-mono);
+    font-size: 0.64rem;
+    font-weight: 700;
+  }
+
+  .signal-article-copy {
+    display: grid;
+    gap: 6px;
+  }
+
+  .signal-article-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px 9px;
+    color: #888;
+    font-size: 0.62rem;
+    font-weight: 700;
+  }
+
+  .signal-article-meta b {
+    color: var(--circuit-cyan);
+    text-transform: uppercase;
+  }
+
+  .signal-article-copy > strong {
+    color: #fff;
+    font-size: 0.92rem;
+    line-height: 1.3;
+  }
+
+  .signal-article-copy > small {
+    display: -webkit-box;
+    overflow: hidden;
+    color: #a5a5a0;
+    font-size: 0.7rem;
+    line-height: 1.5;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .signal-article-arrow {
+    color: var(--circuit-yellow);
+    font-size: 1rem;
+    font-weight: 800;
+  }
+
+  @media (max-width: 980px) {
+    .knowledge-circuit.has-selection .circuit-console,
+    .circuit-console {
+      grid-template-columns: 1fr;
+    }
+
+    .circuit-map {
+      border-right: 0;
+    }
+
+    .knowledge-circuit.has-selection .circuit-map {
+      border-right: 0;
+      border-bottom: 2px solid #000;
+    }
+
+    .circuit-readout {
+      min-height: 390px;
+      display: none;
+      padding: 24px;
+      opacity: 1;
+      transform: none;
+      visibility: visible;
+    }
+
+    .knowledge-circuit.has-selection .circuit-readout {
+      display: block;
+      padding: 24px;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .knowledge-circuit {
+      margin-top: 22px;
+    }
+
+    .circuit-console {
+      min-height: 0;
+      box-shadow: 4px 4px 0 #000;
+    }
+
+    .circuit-map {
+      min-height: 670px;
+    }
+
+    .circuit-core {
+      top: 50%;
+      width: 138px;
+      height: 116px;
+    }
+
+    .circuit-topic {
+      width: 126px;
+      min-height: 96px;
+      padding: 10px;
+    }
+
+    .circuit-topic strong {
+      font-size: 0.88rem;
+    }
+
+    .circuit-topic--1,
+    .circuit-topic--3,
+    .circuit-topic--5 {
+      left: 5%;
+    }
+
+    .circuit-topic--2,
+    .circuit-topic--4,
+    .circuit-topic--6 {
+      right: 5%;
+    }
+
+    .circuit-topic--1,
+    .circuit-topic--2 {
+      top: 5%;
+    }
+
+    .circuit-topic--3,
+    .circuit-topic--4 {
+      top: 42%;
+    }
+
+    .circuit-topic--5,
+    .circuit-topic--6 {
+      bottom: 5%;
+    }
+
+    .circuit-readout {
+      min-height: 420px;
+      padding: 18px 14px;
+    }
+
+    .readout-header {
+      align-items: flex-end;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .circuit-console,
+    .circuit-readout,
+    .circuit-core,
+    .circuit-topic,
+    .signal-article {
+      transition: none;
+    }
+
+    .readout-active:not([hidden]),
+    .circuit-route.is-active::before,
+    .circuit-route.is-active::after {
+      animation: none;
+    }
+  }
+
+  @keyframes circuit-signal-pulse {
+    0%,
+    100% {
+      transform: scale(1);
+    }
+    50% {
+      transform: scale(1.28);
+    }
+  }
+
+  @keyframes readout-content-in {
+    from {
+      opacity: 0;
+      transform: translateX(26px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+</style>
